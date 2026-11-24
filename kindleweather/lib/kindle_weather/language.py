@@ -1,4 +1,4 @@
-"""Display strings, one JSON file per language in the locales/ folder."""
+"""Dashboard texts, one JSON file per language in languages/."""
 
 from __future__ import annotations
 
@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
-LOCALES_DIR = Path(__file__).parent / "locales"
+LANGUAGES_DIR = Path(__file__).parent / "languages"
 
 
 @dataclass(frozen=True)
-class Locale:
+class Language:
     code: str
     weekdays: tuple[str, ...]
     short_weekdays: tuple[str, ...]
@@ -20,8 +20,6 @@ class Locale:
     timestamp: str
     labels: dict[str, str]
     weather: dict[int, str]
-    # Levels of the UV index and of the air quality index, from the lowest;
-    # moon phases from the new moon.
     uv_levels: tuple[str, ...]
     air_levels: tuple[str, ...]
     moon_phases: tuple[str, ...]
@@ -38,16 +36,15 @@ class Locale:
         return f"{self.short_weekdays[day.weekday()]} {day.day}"
 
     def format_updated_at(self, moment: datetime, time: str) -> str:
-        """The footer, with time the clock time of moment as the dashboard shows it."""
         return self.labels["updated"].format(moment.strftime(self.timestamp.replace("%H:%M", time)))
 
     def describe(self, weather_code: int) -> str:
         return self.weather.get(weather_code, self.labels["variable"])
 
 
-def _load(path: Path) -> Locale:
+def _load(path: Path) -> Language:
     data = json.loads(path.read_text(encoding="utf-8"))
-    return Locale(
+    return Language(
         code=path.stem,
         weekdays=tuple(data["weekdays"]),
         short_weekdays=tuple(data["short_weekdays"]),
@@ -62,4 +59,4 @@ def _load(path: Path) -> Locale:
     )
 
 
-LOCALES = {path.stem: _load(path) for path in sorted(LOCALES_DIR.glob("*.json"))}
+LANGUAGES = {path.stem: _load(path) for path in sorted(LANGUAGES_DIR.glob("*.json"))}

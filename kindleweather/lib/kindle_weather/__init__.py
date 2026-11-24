@@ -1,3 +1,3 @@
-"""Weather dashboard for jailbroken Kindles, drawn on the Kindle itself."""
+"""Weather dashboard for jailbroken Kindles."""
 
-__version__ = "3.1.3"
+__version__ = "4.0.0"

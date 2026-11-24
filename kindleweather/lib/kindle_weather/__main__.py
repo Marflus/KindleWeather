@@ -1,10 +1,7 @@
-"""Draws the dashboard: python3 -m kindle_weather --config config.json --output dashboard.png
+"""Draws the dashboard: python3 -m kindle_weather --output dashboard.png
 
-Run by bin/station.sh at every refresh. On success the image is replaced and nothing
-is printed. On failure the previous dashboard is kept, the error line to show
-on top of it is printed (such as "Error E1: Weather service unreachable"), and
-the details go to stderr, which is the station's log. A full-screen error is
-written only when there is no dashboard yet.
+On failure the previous dashboard is kept and the error line is printed for
+station.sh, such as "Error E1: Weather service unreachable". Details go to stderr.
 """
 
 from __future__ import annotations
@@ -15,22 +12,22 @@ import time
 import traceback
 from pathlib import Path
 
-from kindle_weather.config import CONFIG_PATH, load_config
+from kindle_weather.config import CONFIG_PATH, Config, load_config, read_state, save_state
 from kindle_weather.errors import RENDER_FAILED, WEATHER_UNREACHABLE, ErrorCode, classify
 from kindle_weather.render import SCREEN_SIZE, render_dashboard, render_error
-from kindle_weather.schedule import next_refresh, save_utc_offset
-from kindle_weather.weather import fetch_forecast, geocode
+from kindle_weather.schedule import next_refresh
+from kindle_weather.weather import Place, WeatherError, fetch_forecast, lookup_place_name
 
-# Right after Wi-Fi connects, the network may take a moment to work.
+# The network may need a moment right after Wi-Fi connects.
 NETWORK_RETRIES = 3
 NETWORK_RETRY_SECONDS = 10
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="kindle_weather", description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(prog="kindle_weather")
     parser.add_argument("--config", type=Path, default=CONFIG_PATH)
     parser.add_argument("--output", type=Path, default=Path("dashboard.png"))
-    parser.add_argument("--battery", type=int, help="battery level of the Kindle, in percent")
+    parser.add_argument("--battery", type=int)
     args = parser.parse_args()
 
     for attempt in range(NETWORK_RETRIES + 1):
@@ -53,12 +50,12 @@ def main() -> None:
 
 def draw(config_path: Path, output: Path, battery: int | None) -> None:
     config = load_config(config_path)
-    place = geocode(config.city, config.country_code, config.locale.code, config.place_id)
+    place = Place(place_name(config), config.latitude, config.longitude)
     forecast = fetch_forecast(place, config.units)
-    save_utc_offset(round(forecast.observed_at.utcoffset().total_seconds()))
+    save_state(utc_offset=round(forecast.observed_at.utcoffset().total_seconds()))
     image = render_dashboard(
         forecast,
-        config.locale,
+        config.language,
         size=config.display_size,
         orientation=config.orientation,
         icon_set=config.icon_set,
@@ -70,8 +67,24 @@ def draw(config_path: Path, output: Path, battery: int | None) -> None:
     image.save(output)
 
 
+def place_name(config: Config) -> str:
+    """The name from config.json, or else looked up once and kept in state.json."""
+    if config.place_name:
+        return config.place_name
+    key = f"{config.latitude},{config.longitude},{config.language.code}"
+    saved = read_state().get("place")
+    if isinstance(saved, dict) and saved.get("key") == key:
+        return saved["name"]
+    try:
+        name = lookup_place_name(config.latitude, config.longitude, config.language.code)
+    except WeatherError as error:
+        print(f"place name not found: {error}", file=sys.stderr)
+        return f"{config.latitude:.2f}, {config.longitude:.2f}"
+    save_state(place={"key": key, "name": name})
+    return name
+
+
 def draw_error(config_path: Path, output: Path, failure: ErrorCode, detail: str) -> None:
-    """Full-screen error, in the configured screen size if the configuration can be read."""
     try:
         config = load_config(config_path)
         size, orientation, theme = config.display_size, config.orientation, config.theme
@@ -80,7 +93,7 @@ def draw_error(config_path: Path, output: Path, failure: ErrorCode, detail: str)
     try:
         render_error(failure, detail, size, orientation, theme).save(output)
     except Exception:
-        # Drawing itself fails, such as without cairo: station.sh shows the line alone.
+        # Without cairo station.sh shows the error line alone.
         traceback.print_exc()
 
 

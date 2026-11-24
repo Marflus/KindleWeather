@@ -1,9 +1,5 @@
-"""A fallback for host name lookups, asked straight to DNS servers.
-
-Python packages built apart from the Kindle can fail to resolve names through
-the system ("Temporary failure in name resolution") even with Wi-Fi up. When
-the system lookup fails, the name is sent to the DNS servers of
-/etc/resolv.conf, then to public ones.
+"""When Python can't resolve a host name on the Kindle ("Temporary failure in
+name resolution"), ask the DNS servers of /etc/resolv.conf directly, then public ones.
 """
 
 from __future__ import annotations
@@ -21,7 +17,6 @@ _system_getaddrinfo = socket.getaddrinfo
 
 
 def install() -> None:
-    """Fall back on direct DNS queries when the system cannot resolve a name."""
     socket.getaddrinfo = _getaddrinfo
 
 
@@ -39,7 +34,6 @@ def _getaddrinfo(host, port, *args, **kwargs):
 
 
 def resolve(host: str) -> list[str]:
-    """IPv4 addresses of host, from the first DNS server that answers."""
     servers = [*nameservers(), *PUBLIC_SERVERS]
     for server in dict.fromkeys(servers):
         query_id = random.randrange(1 << 16)
@@ -69,14 +63,12 @@ def nameservers(resolv_conf: Path = Path("/etc/resolv.conf")) -> list[str]:
 
 
 def query(host: str, query_id: int) -> bytes:
-    """A recursive DNS query for the A records of host."""
     header = struct.pack(">HHHHHH", query_id, 0x0100, 1, 0, 0, 0)
     name = b"".join(bytes([len(label)]) + label.encode() for label in host.split(".") if label)
     return header + name + b"\0" + struct.pack(">HH", _TYPE_A, _CLASS_IN)
 
 
 def parse_reply(reply: bytes, query_id: int) -> list[str]:
-    """IPv4 addresses among the answers of a DNS reply to query_id."""
     try:
         reply_id, flags, questions, answers = struct.unpack_from(">HHHH", reply)
         if reply_id != query_id or flags & 0x000F:
@@ -102,6 +94,6 @@ def _skip_name(reply: bytes, offset: int) -> int:
         length = reply[offset]
         if length == 0:
             return offset + 1
-        if length & 0xC0 == 0xC0:  # Compressed: a pointer ends the name.
+        if length & 0xC0 == 0xC0:  # compressed name
             return offset + 2
         offset += length + 1

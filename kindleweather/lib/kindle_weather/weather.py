@@ -1,4 +1,4 @@
-"""Open-Meteo client: finds the city, then fetches and reads its forecast."""
+"""Forecast from Open-Meteo, and the place name from OpenStreetMap."""
 
 from __future__ import annotations
 
@@ -13,37 +13,34 @@ from urllib.parse import urlencode, urlsplit
 
 from kindle_weather import dns
 
-# The Kindle's Python may fail to resolve host names by itself.
+# The Kindle's Python sometimes can't resolve host names on its own.
 dns.install()
 
-GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
-PLACE_URL = "https://geocoding-api.open-meteo.com/v1/get"
+FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 AIR_QUALITY_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
+REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
+REQUEST_TIMEOUT = 20
+HEADERS = {"User-Agent": "KindleWeather (github.com/Marflus/KindleWeather)"}
 
-# Certificate bundles of the Kindle and of common systems, extended trust for a
-# Python package that brings too few (or none) of its own; requests still need
-# a valid certificate for the host, never falling back to a plain connection.
+# Python on the Kindle may come without root certificates: use the system's.
 SYSTEM_CERTIFICATES = (
     "/etc/ssl/certs/ca-certificates.crt",
     "/etc/ssl/cert.pem",
     "/etc/pki/tls/certs/ca-bundle.crt",
     "/etc/ssl/ca-bundle.pem",
 )
-FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
-REQUEST_TIMEOUT = 20
-HEADERS = {"User-Agent": "KindleWeather"}
 
 WINDOW_HOURS = 24
 UPCOMING_DAYS = 7
 
-# WMO weather interpretation codes, grouped by icon.
+# WMO weather codes
 FOG_CODES = frozenset({45, 48})
 DRIZZLE_CODES = frozenset({51, 53, 55, 56, 57})
 RAIN_CODES = frozenset({61, 63, 65, 66, 67, 80, 81, 82})
 SNOW_CODES = frozenset({71, 73, 75, 77, 85, 86})
 THUNDERSTORM_CODES = frozenset({95, 96, 99})
 
-# Precipitation kinds, most important first.
+# Most important first
 PRECIPITATION_KINDS = ("snow", "storm", "rain")
 
 
@@ -61,16 +58,12 @@ class WeatherError(RuntimeError):
     pass
 
 
-class LocationNotFound(WeatherError):
+class ServiceUnreachable(WeatherError):
     pass
 
 
-class ServiceUnreachable(WeatherError):
-    """No answer from Open-Meteo: network error or timeout."""
-
-
 class ServiceError(WeatherError):
-    """Open-Meteo answered with an HTTP error."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -78,23 +71,12 @@ class Place:
     name: str
     latitude: float
     longitude: float
-    # Open-Meteo's identifier of the place, and where it is, for choosing it.
-    id: int | None = None
-    country_code: str | None = None
-    region: str | None = None
-    country: str | None = None
-
-    @property
-    def full_name(self) -> str:
-        """Such as "Paris, Ile-de-France, France"."""
-        return ", ".join(dict.fromkeys(filter(None, (self.name, self.region, self.country))))
 
 
 @dataclass(frozen=True)
 class HourlyForecast:
     hour: int
     temperature: float
-    # Apparent temperature, with wind and humidity.
     feels_like: float
     weather_code: int
     humidity: int
@@ -113,76 +95,47 @@ class DayForecast:
 class Forecast:
     place_name: str
     observed_at: datetime
-    # As Open-Meteo writes them: "°C" or "°F", "km/h" or "mph".
     temperature_unit: str
     wind_unit: str
     today: DayForecast
     sunrise: str | None
     sunset: str | None
-    # The next 24 hours, starting at the current hour.
     hours: list[HourlyForecast]
-    # The hour right after that window, which closes the temperature curve.
+    # The hour after the 24 hours, to close the temperature curve.
     window_end: HourlyForecast | None
     upcoming_days: list[DayForecast]
-    # Highest UV index of the day.
     uv_index: float | None = None
-    # European air quality index of the hour, from 0 (good) up; None if unknown.
     air_quality: int | None = None
 
     @property
     def current(self) -> HourlyForecast:
-        """The hour in progress."""
         return self.hours[0]
 
     @property
     def precipitation_risk(self) -> str | None:
-        """Most important precipitation kind expected in the next 24 hours, if any."""
         kinds = {precipitation_kind(entry.weather_code) for entry in self.hours}
         return next((kind for kind in PRECIPITATION_KINDS if kind in kinds), None)
 
 
-def geocode(city: str, country_code: str | None, language: str, place_id: int | None) -> Place:
-    """The configured place, named in language: by its identifier if chosen from a
-    search, else the best match for its name."""
-    if place_id is not None:
-        return _place(get_json(PLACE_URL, {"id": place_id, "language": language}))
-    places = search_places(city, language, country_code, count=1)
-    if not places:
-        where = f"{city}, {country_code}" if country_code else city
-        raise LocationNotFound(f"city not found: {where}")
-    return places[0]
-
-
-def search_places(
-    name: str, language: str, country_code: str | None = None, count: int = 10
-) -> list[Place]:
-    """The places matching name, the most populated first."""
-    params = {"name": name, "count": count, "language": language, "format": "json"}
-    if country_code:
-        params["countryCode"] = country_code
-    return [_place(result) for result in get_json(GEOCODING_URL, params).get("results", [])]
-
-
-def _place(result: dict) -> Place:
+def lookup_place_name(latitude: float, longitude: float, language: str) -> str:
+    """Name of the town at these coordinates."""
+    answer = get_json(
+        REVERSE_URL,
+        {
+            "lat": latitude,
+            "lon": longitude,
+            "zoom": 10,
+            "format": "jsonv2",
+            "accept-language": language,
+        },
+    )
     try:
-        place_id = result.get("id")
-        return Place(
-            name=str(result["name"]),
-            latitude=result["latitude"],
-            longitude=result["longitude"],
-            # An int, checked rather than trusted: it ends up in a URL and,
-            # on the settings page, in HTML.
-            id=int(place_id) if place_id is not None else None,
-            country_code=result.get("country_code"),
-            region=result.get("admin1"),
-            country=result.get("country"),
-        )
-    except (KeyError, TypeError, ValueError) as error:
-        raise WeatherError(f"unexpected geocoding data: {error!r}") from error
+        return answer["display_name"].split(",")[0].strip()
+    except (KeyError, AttributeError, TypeError) as error:
+        raise WeatherError(f"no place found at {latitude}, {longitude}") from error
 
 
 def fetch_forecast(place: Place, units: str) -> Forecast:
-    """The forecast of place, in "metric" (°C, km/h) or "imperial" (°F, mph) units."""
     imperial = units == "imperial"
     raw = get_json(
         FORECAST_URL,
@@ -204,15 +157,10 @@ def fetch_forecast(place: Place, units: str) -> Forecast:
 
 
 def fetch_air_quality(place: Place) -> int | None:
-    """The current European air quality index, or None: the dashboard does without."""
     try:
         answer = get_json(
             AIR_QUALITY_URL,
-            {
-                "latitude": place.latitude,
-                "longitude": place.longitude,
-                "current": "european_aqi",
-            },
+            {"latitude": place.latitude, "longitude": place.longitude, "current": "european_aqi"},
         )
         return round(answer["current"]["european_aqi"])
     except (WeatherError, KeyError, TypeError, ValueError):
@@ -220,14 +168,13 @@ def fetch_air_quality(place: Place) -> int | None:
 
 
 def moon_phase(day: date) -> float:
-    """Age of the moon on day, as a fraction of its cycle: 0 new, 0.5 full."""
-    # Days since a new moon on 2000-01-06 at 18:14 UTC, over the mean lunar month.
+    """0 is the new moon, 0.5 the full moon."""
+    # Days since the new moon of 2000-01-06 18:14 UTC, over the lunar month.
     days = (day - date(2000, 1, 6)).days + 0.5 - 18.23 / 24
     return days / 29.530588853 % 1
 
 
 def parse_forecast(raw: dict, place_name: str, now: datetime | None = None) -> Forecast:
-    """The forecast from now on, from Open-Meteo's answer."""
     try:
         return _parse_forecast(raw, place_name, now)
     except (KeyError, IndexError, TypeError, ValueError) as error:
@@ -270,7 +217,6 @@ def _parse_forecast(raw: dict, place_name: str, now: datetime | None) -> Forecas
         place_name=place_name,
         observed_at=now,
         temperature_unit=raw["hourly_units"]["temperature_2m"],
-        # Open-Meteo writes miles per hour "mp/h".
         wind_unit=raw["hourly_units"]["wind_speed_10m"].replace("mp/h", "mph"),
         today=day_entry(today),
         sunrise=_clock_time(daily["sunrise"][today]),
@@ -287,8 +233,6 @@ def _clock_time(iso_datetime: str | None) -> str | None:
 
 
 def tls_context() -> ssl.SSLContext:
-    """A context requiring a valid certificate, trusting the system's bundle
-    too when Python's own is missing or incomplete."""
     context = ssl.create_default_context()
     if not context.cert_store_stats()["x509_ca"]:
         for path in SYSTEM_CERTIFICATES:
@@ -302,12 +246,8 @@ def tls_context() -> ssl.SSLContext:
 
 
 def get_json(url: str, params: dict) -> dict:
-    return _request(f"{url}?{urlencode(params)}")
-
-
-def _request(url: str) -> dict:
     host = urlsplit(url).hostname
-    request = urllib.request.Request(url, headers=HEADERS)
+    request = urllib.request.Request(f"{url}?{urlencode(params)}", headers=HEADERS)
     try:
         with urllib.request.urlopen(
             request, timeout=REQUEST_TIMEOUT, context=tls_context()
@@ -326,7 +266,7 @@ def _request(url: str) -> dict:
 def _http_error_message(error: urllib.error.HTTPError) -> str:
     message = f"HTTP {error.code} {error.reason or ''}".rstrip()
     try:
-        # Open-Meteo explains rejected requests in a "reason" field.
+        # Open-Meteo explains rejected requests in "reason".
         reason = json.loads(error.read()).get("reason")
     except (ValueError, AttributeError, OSError):
         reason = None

@@ -1,8 +1,4 @@
-"""Icon sets: the built-in drawn icons and two vendored icon fonts.
-
-Every set draws weather icons, by WMO code, and detail icons, by name, scaled to
-the largest size whose ink fits a box and centered on it.
-"""
+"""The three icon sets: drawn shapes, and two icon fonts in icons/."""
 
 from __future__ import annotations
 
@@ -24,17 +20,16 @@ from kindle_weather.graphics import (
     draw_wind,
 )
 
-FONT_DIR = Path(__file__).parent / "icon_fonts"
+FONT_DIR = Path(__file__).parent / "icons"
 DEFAULT_ICON_SET = "classic"
 
-# A WMO weather code, or a detail icon: "sunrise", "sunset", "humidity", "wind",
-# "feels_like", "uv", "air", or "moon0" to "moon7" for the phases from the new moon.
+# A weather code, or a name: "sunrise", "wind", "uv"... "moon0" to "moon7"
 Icon = Union[int, str]
 Box = Tuple[float, float, float, float]
 
 
 class IconSet(ABC):
-    # Whether the moon icons draw the lit part of the moon in ink, rather than its shadow.
+    # True if the moon icons draw the lit part in ink rather than the shadow
     moon_draws_lit = False
 
     def __init__(self) -> None:
@@ -42,13 +37,12 @@ class IconSet(ABC):
 
     @abstractmethod
     def _paint(self, draw, icon: Icon, x: float, y: float, size: float, fill: int) -> None:
-        """Paint icon at size; the ink stays within 3 * size of (x, y)."""
+        """Paint icon around (x, y), within 3 * size of it."""
 
     def _bounds(self, icon: Icon, size: float) -> Box:
-        """Ink bounds of icon painted at size, relative to the point it is painted at."""
         key = (icon, size)
         if key not in self._bounds_cache:
-            # Measured on a scratch canvas: the ink of drawn shapes and glyphs alike.
+            # Drawn once on a scratch canvas to measure the ink.
             extent = math.ceil(size * 3)
             scratch = Canvas(2 * extent, 2 * extent)
             self._paint(scratch, icon, extent, extent, size, INK)
@@ -57,19 +51,16 @@ class IconSet(ABC):
         return self._bounds_cache[key]
 
     def _fit(self, icon: Icon, box: Box) -> float:
-        """The size at which the ink of icon fits box."""
         left, top, right, bottom = box
         width, height = right - left, bottom - top
         if isinstance(icon, int):
-            # Weather icons fit a square, so that they all get the same size: a
-            # wide one, like the cloud, would otherwise grow larger in a wide box.
+            # In a square, so that all weather icons get the same size.
             width = height = min(width, height)
         reference = 100
         ink_left, ink_top, ink_right, ink_bottom = self._bounds(icon, reference)
         return reference * min(width / (ink_right - ink_left), height / (ink_bottom - ink_top))
 
     def ink_size(self, icon: Icon, box: Box) -> tuple[float, float]:
-        """Width and height of the ink draw() would put in box."""
         left, top, right, bottom = self._bounds(icon, self._fit(icon, box))
         return right - left, bottom - top
 
@@ -82,8 +73,6 @@ class IconSet(ABC):
 
 
 class DrawnIcons(IconSet):
-    """The built-in icons, drawn with shapes; weather icons keep their own shades of gray."""
-
     def _paint(self, draw, icon: Icon, x: float, y: float, r: float, fill: int) -> None:
         if icon == "humidity":
             draw_droplet(draw, x, y, r, fill=fill)
@@ -106,8 +95,6 @@ class DrawnIcons(IconSet):
 
 
 class FontIcons(IconSet):
-    """Glyphs of an icon font, in a single shade."""
-
     def __init__(
         self,
         font_file: str,
@@ -120,7 +107,6 @@ class FontIcons(IconSet):
         self.font_path = str(FONT_DIR / font_file)
         self.weather = weather
         self.details = details
-        # Unknown codes fall back to the clear-sky glyph, like the drawn set.
         self.fallback = weather[0]
 
     def _glyph(self, icon: Icon) -> str:
@@ -133,7 +119,6 @@ class FontIcons(IconSet):
 
 
 def _moons(*glyphs: int) -> dict[str, int]:
-    """The glyphs of the eight moon phases, from the new moon, as "moon0" to "moon7"."""
     return {f"moon{phase}": glyph for phase, glyph in enumerate(glyphs)}
 
 
@@ -141,7 +126,7 @@ def _by_code(groups: dict[tuple[int, ...], int]) -> dict[int, int]:
     return {code: glyph for codes, glyph in groups.items() for code in codes}
 
 
-# Weather Icons 2.1.0 by Erik Flowers (SIL OFL 1.1), day variants.
+# Weather Icons 2.1.0 by Erik Flowers
 WEATHER_ICONS = FontIcons(
     "weathericons.ttf",
     weather=_by_code(
@@ -169,12 +154,11 @@ WEATHER_ICONS = FontIcons(
         "feels_like": 0xF055,  # thermometer
         "uv": 0xF072,  # hot
         "air": 0xF074,  # smog
-        # moon-alt-*: new, waxing crescent, first quarter... waning crescent.
         **_moons(0xF0EB, 0xF0D2, 0xF0D6, 0xF0D9, 0xF0DD, 0xF0E0, 0xF0E4, 0xF0E7),
     },
 )
 
-# Material Design Icons 7.4.47 by Pictogrammers (Apache 2.0), subset to these glyphs.
+# Material Design Icons 7.4.47, only these glyphs
 MATERIAL_ICONS = FontIcons(
     "materialdesignicons-weather.ttf",
     weather=_by_code(
@@ -201,7 +185,6 @@ MATERIAL_ICONS = FontIcons(
         "feels_like": 0xF050F,  # thermometer
         "uv": 0xF17FF,  # sun-wireless-outline
         "air": 0xF032A,  # leaf
-        # moon-new, moon-waxing-crescent, moon-first-quarter... moon-waning-crescent.
         **_moons(0xF0F64, 0xF0F67, 0xF0F61, 0xF0F68, 0xF0F62, 0xF0F66, 0xF0F63, 0xF0F65),
     },
     moon_draws_lit=True,

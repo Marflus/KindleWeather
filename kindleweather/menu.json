@@ -14,30 +14,8 @@
           "priority": 2,
           "items": [
             {
-              "name": "City: London, GB",
-              "priority": 1,
-              "items": [
-                {
-                  "name": "Detect automatically",
-                  "priority": 1,
-                  "action": "sh bin/city.sh",
-                  "internal": "status Detecting the city...",
-                  "status": false,
-                  "exitmenu": false
-                },
-                {
-                  "name": "Search on the settings page",
-                  "priority": 2,
-                  "action": "sh bin/web.sh",
-                  "internal": "status Starting the settings page...",
-                  "status": false,
-                  "exitmenu": false
-                }
-              ]
-            },
-            {
               "name": "Language: English",
-              "priority": 2,
+              "priority": 1,
               "items": [
                 {
                   "name": "English",
@@ -61,7 +39,7 @@
             },
             {
               "name": "Orientation: Portrait",
-              "priority": 3,
+              "priority": 2,
               "items": [
                 {
                   "name": "Portrait",
@@ -85,7 +63,7 @@
             },
             {
               "name": "Icons: Classic",
-              "priority": 4,
+              "priority": 3,
               "items": [
                 {
                   "name": "Classic",
@@ -118,7 +96,7 @@
             },
             {
               "name": "Theme: Light",
-              "priority": 5,
+              "priority": 4,
               "items": [
                 {
                   "name": "Light",
@@ -142,7 +120,7 @@
             },
             {
               "name": "Units: Metric (C, km/h)",
-              "priority": 6,
+              "priority": 5,
               "items": [
                 {
                   "name": "Metric (C, km/h)",
@@ -166,7 +144,7 @@
             },
             {
               "name": "Clock: 24-hour",
-              "priority": 7,
+              "priority": 6,
               "items": [
                 {
                   "name": "24-hour",
@@ -190,7 +168,7 @@
             },
             {
               "name": "Refresh: Every hour",
-              "priority": 8,
+              "priority": 7,
               "items": [
                 {
                   "name": "Every 15 minutes",
@@ -268,7 +246,7 @@
             },
             {
               "name": "Night pause: Off",
-              "priority": 9,
+              "priority": 8,
               "items": [
                 {
                   "name": "Off",
@@ -292,7 +270,7 @@
             },
             {
               "name": "Pause from: 23:00",
-              "priority": 10,
+              "priority": 9,
               "items": [
                 {
                   "name": "0:00",
@@ -514,7 +492,7 @@
             },
             {
               "name": "Pause until: 6:00",
-              "priority": 11,
+              "priority": 10,
               "items": [
                 {
                   "name": "0:00",
@@ -733,14 +711,6 @@
                   "exitmenu": false
                 }
               ]
-            },
-            {
-              "name": "Settings page (phone)",
-              "priority": 12,
-              "action": "sh bin/web.sh",
-              "internal": "status Starting the settings page...",
-              "status": false,
-              "exitmenu": false
             }
           ]
         },

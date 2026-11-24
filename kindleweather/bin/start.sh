@@ -1,16 +1,13 @@
 #!/bin/sh
-# KUAL "Start weather station" action: runs station.sh in the background, in a
-# session of its own, so it outlives KUAL and the interface it stops.
+# KUAL "Start weather station"
 . "$(dirname "$0")/common.sh"
 
-# Ignored signals stay ignored in the station, which runs until the Kindle
-# restarts anyway.
 trap '' HUP INT TERM
 rm -f "$PID_FILE"
 log "start requested from KUAL"
 detach sh "$EXTENSION_DIR/bin/station.sh"
 
-# Hand back to KUAL only once the station runs on its own.
+# Wait until the station is running before giving KUAL back
 tries=0
 while [ ! -f "$PID_FILE" ] && [ "$tries" -lt 20 ]; do
     sleep 1

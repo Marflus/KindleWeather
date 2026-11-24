@@ -1,12 +1,9 @@
-# Written on the Kindle by the station and the diagnostic.
+# Written on the Kindle
 kindleweather/dashboard.png
+kindleweather/diagnostic.txt
+kindleweather/state.json
 kindleweather/station.log
 kindleweather/station.pid
-kindleweather/diagnostic.txt
-kindleweather/web.pid
-kindleweather/state.json
 kindleweather/*.tmp
 
 __pycache__/
-.venv/
-.ruff_cache/

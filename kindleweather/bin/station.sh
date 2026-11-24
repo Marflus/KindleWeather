@@ -1,25 +1,21 @@
 #!/bin/sh
-# The weather station, started by start.sh. At every refresh: Wi-Fi on, draw
-# the dashboard, Wi-Fi off, display it, then suspend the Kindle until the next
-# refresh. Amazon's interface is stopped for good: restart the Kindle to get it back.
-# Adapted from https://github.com/mattzzw/kindle-weatherstation by mattzzw.
+# The station: Wi-Fi on, draw, Wi-Fi off, display, sleep until the next refresh.
+# Amazon's interface is stopped until the Kindle restarts.
+# Adapted from https://github.com/mattzzw/kindle-weatherstation
 . "$(dirname "$0")/common.sh"
 LOW_BATTERY_PERCENT=10
-# Real-time clock able to wake the Paperwhite 2 and 3 from suspend.
+# The clock that wakes the Paperwhite 2 and 3
 RTC=/dev/rtc1
 
-# Everything the script and its commands print goes to the log.
 exec >>"$LOG" 2>&1
 log "station starting in $EXTENSION_DIR, as user $(id -u)"
 echo $$ >"$PID_FILE"
 
-# The interface leaves the screen in portrait: keep that rotation for the
-# dashboard, since rotation 0 is landscape on these Kindles.
+# Keep the portrait rotation of the interface (0 is landscape on these Kindles)
 ROTATION_FILE=$(echo /sys/devices/platform/*_epdc_fb/graphics/fb0/rotate)
 ROTATION=$(cat "$ROTATION_FILE" 2>/dev/null)
 log "screen rotation: ${ROTATION:-unknown}"
 
-# Shown until the first dashboard, which takes up to a minute.
 starting_screen() {
     [ -n "$ROTATION" ] && echo "$ROTATION" >"$ROTATION_FILE"
     /usr/sbin/eips -c
@@ -29,9 +25,8 @@ starting_screen() {
 }
 starting_screen
 
-# Stop the interface and its services, so nothing draws over the dashboard
-# and the battery lasts. The interface may blank the screen as it stops: show
-# the message again.
+# Stop the interface and its services so nothing draws over the dashboard.
+# It may blank the screen when it stops: show the message again.
 log "stopping the interface: $(stop lab126_gui 2>&1)"
 starting_screen
 for job in otaupd phd tmd x todo mcsd archive dynconfig dpmd appmgrd stackdumpd; do
@@ -42,7 +37,7 @@ lipc-set-prop com.lab126.powerd preventScreenSaver 1
 PYTHON=$(find_python)
 log "python: ${PYTHON:-not found}"
 
-# Display the dashboard, with the non-empty messages on its top lines.
+# The dashboard, with the messages on its first lines
 show() {
     lipc-set-prop com.lab126.powerd flIntensity 0
     [ -n "$ROTATION" ] && echo "$ROTATION" >"$ROTATION_FILE"
@@ -63,8 +58,7 @@ wifi_connected() {
     lipc-get-prop com.lab126.wifid cmState | grep -q CONNECTED
 }
 
-# Wait up to a minute for Wi-Fi. Without the interface, it may need a push
-# halfway: reconnect, then ask for an address, as kindle-weatherstation does.
+# Up to a minute, with a push halfway since the interface is not there to help
 wait_for_wifi() {
     tries=0
     until wifi_connected; do
@@ -79,7 +73,6 @@ wait_for_wifi() {
     done
 }
 
-# Draw the dashboard to $IMAGE, or set $error to the line to show.
 draw() {
     if [ -z "$PYTHON" ]; then
         error="$PYTHON_ERROR"
@@ -91,7 +84,7 @@ draw() {
     error=$(kindle_weather "$@")
     case "$error" in
         "Error E1:"*)
-            # Open-Meteo is unreachable: ask for an address again, then retry once.
+            # Unreachable: ask for an address again and retry once
             log "network: $(ifconfig wlan0 2>&1 | grep 'inet '), $(tr '\n' ' ' </etc/resolv.conf)"
             udhcpc -i wlan0 -n -q >/dev/null 2>&1
             error=$(kindle_weather "$@")
@@ -99,9 +92,7 @@ draw() {
     esac
 }
 
-# Seconds until the next refresh, from refresh_minutes and night_pause in
-# config.json (see kindle_weather/schedule.py), read at every refresh so that
-# a change applies without restarting; one hour without Python.
+# One hour if Python is missing
 refresh_seconds() {
     seconds=$([ -n "$PYTHON" ] && PYTHONPATH="$EXTENSION_DIR/lib" "$PYTHON" -m kindle_weather.schedule)
     case "$seconds" in
@@ -130,13 +121,13 @@ while true; do
     log "${error:-dashboard updated}${warning:+, $warning}"
     show "$error" "$warning"
 
-    # Suspending right after a screen update can hang some models.
+    # Suspending right after drawing can hang some models
     sleep 3
     seconds=$(refresh_seconds)
     asleep_at=$(date +%s)
     rtcwake -d "$RTC" -m no -s "$seconds"
     echo mem >/sys/power/state
-    # Suspend is refused over USB, for one: then wait until the next refresh.
+    # No suspend over USB: just wait
     awake=$(($(date +%s) - asleep_at))
     if [ "$awake" -lt $((seconds - 60)) ]; then
         log "no suspend (${awake} s), waiting for the next refresh"

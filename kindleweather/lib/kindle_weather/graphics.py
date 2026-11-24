@@ -1,7 +1,4 @@
-"""Gray levels, the drawn icons of the "classic" set, chart patterns and text helpers.
-
-Functions take a Canvas as `draw`, and a center and a radius for the icons.
-"""
+"""Grays, the drawn icons of the "classic" set, chart patterns and text helpers."""
 
 from __future__ import annotations
 
@@ -15,13 +12,12 @@ from kindle_weather.weather import (
     THUNDERSTORM_CODES,
 )
 
-# Gray levels, from 0 (black) to 255 (white).
 BLACK, INK = 0, 25
 GRAY_DARK, GRAY_MID = 90, 150
 GRAY_LIGHT, GRAY_PALE = 205, 236
 WHITE = 255
 
-# Lightning bolt of the thunderstorm icon, in icon radii from the icon center.
+# Thunderstorm bolt, in radii from the icon center
 BOLT_SHAPE = ((0.1, 0.35), (-0.25, 0.95), (0.05, 0.95), (-0.2, 1.5), (0.4, 0.7), (0.1, 0.7))
 
 
@@ -31,7 +27,6 @@ def text_width(draw, text: str, font) -> float:
 
 
 def draw_centered_text(draw, center_x, y, text, font, fill) -> None:
-    # Offset by the bbox left bearing so the ink, not the advance box, is centered.
     left, _, right, _ = draw.textbbox((0, 0), text, font=font)
     draw.text((center_x - (right - left) / 2 - left, y), text, font=font, fill=fill)
 
@@ -141,18 +136,14 @@ def draw_sun_horizon(draw, cx, cy, r, rising: bool, fill=INK) -> None:
         )
 
 
-def draw_diagonal_hatch(draw, box, spacing, width, rising=True, fill=GRAY_DARK) -> None:
+def draw_diagonal_hatch(draw, box, spacing, width, fill=GRAY_DARK) -> None:
     left, top, right, bottom = box
     rise = bottom - top
     for x in range(left - rise, right, spacing):
-        if rising:
-            draw.line([(x, bottom), (x + rise, top)], fill=fill, width=width)
-        else:
-            draw.line([(x, top), (x + rise, bottom)], fill=fill, width=width)
+        draw.line([(x, bottom), (x + rise, top)], fill=fill, width=width)
 
 
 def draw_symbol_grid(draw, box, spacing, draw_symbol) -> None:
-    """Repeat draw_symbol(draw, x, y) over box on a staggered grid."""
     left, top, right, bottom = box
     for row, y in enumerate(range(top + spacing // 2, bottom, spacing)):
         offset = spacing // 2 if row % 2 else 0
@@ -168,7 +159,6 @@ def draw_asterisk(draw, x, y, radius, width, fill=GRAY_DARK) -> None:
 
 
 def draw_bolt(draw, x, y, height, fill=GRAY_DARK) -> None:
-    # BOLT_SHAPE spans 1.15 radii, centered on (0.075, 0.925).
     scale = height / 1.15
     draw.polygon(
         [(x + (dx - 0.075) * scale, y + (dy - 0.925) * scale) for dx, dy in BOLT_SHAPE],
@@ -186,12 +176,10 @@ def draw_thermometer(draw, cx, cy, r, fill=INK) -> None:
         [cx - stem, cy - r * 1.3, cx + stem, cy + r * 0.5], radius=stem, fill=fill
     )
     draw.ellipse([cx - r * 0.55, cy + r * 0.1, cx + r * 0.55, cy + r * 1.2], fill=fill)
-    # The mercury column, in white inside the tube.
     draw.line([cx, cy - r * 1.0, cx, cy + r * 0.6], fill=WHITE, width=max(2, round(r * 0.18)))
 
 
 def draw_uv(draw, cx, cy, r, fill=INK) -> None:
-    """A sun with long rays."""
     width = max(2, round(r * 0.14))
     for i in range(12):
         angle = i * math.pi / 6
@@ -206,14 +194,12 @@ def draw_uv(draw, cx, cy, r, fill=INK) -> None:
 
 
 def draw_leaf(draw, cx, cy, r, fill=INK) -> None:
-    """A leaf pointing up and right, with its vein in white."""
     points = []
     for step in range(21):
         t = step / 20
         along, across = (t - 0.5) * 2.6 * r, math.sin(math.pi * t) * 0.8 * r
         points.append((along, across))
     outline = points + [(x, -y) for x, y in reversed(points)]
-    # Turned 45 degrees.
     turn = math.radians(-45)
     cos, sin = math.cos(turn), math.sin(turn)
     draw.polygon([(cx + x * cos - y * sin, cy + x * sin + y * cos) for x, y in outline], fill=fill)
@@ -234,11 +220,9 @@ def draw_leaf(draw, cx, cy, r, fill=INK) -> None:
 
 
 def draw_moon(draw, cx, cy, r, phase: float, fill=INK) -> None:
-    """The moon at phase (0 new, 0.5 full): shadow in fill, lit part in white,
-    as seen from the northern hemisphere."""
+    """Shadow in fill, lit part in white, as seen from the northern hemisphere."""
     box = [cx - r, cy - r, cx + r, cy + r]
     draw.ellipse(box, fill=fill)
-    # The terminator is a half ellipse; its width follows the lit fraction.
     terminator = abs(math.cos(2 * math.pi * phase)) * r
     lit_right = phase < 0.5
     draw.pieslice(box, -90 if lit_right else 90, 90 if lit_right else 270, fill=WHITE)
@@ -250,7 +234,6 @@ def draw_moon(draw, cx, cy, r, phase: float, fill=INK) -> None:
 
 
 def draw_battery(draw, left, top, width, height, level: int, fill=INK) -> None:
-    """A battery lying down, filled to level percent."""
     nub = max(2, round(width * 0.08))
     line = max(1, round(height * 0.12))
     body_right = left + width - nub

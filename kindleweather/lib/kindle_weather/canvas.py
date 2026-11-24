@@ -1,10 +1,7 @@
-"""Grayscale drawing with cairo and FreeType, called through ctypes.
+"""Grayscale drawing with the Kindle's own cairo and FreeType, through ctypes.
 
-The Kindle ships both libraries for its own interface, so the dashboard is
-drawn on the Kindle with Python's standard library alone: no Pillow to
-install. The drawing methods follow Pillow's ImageDraw: coordinates are (x, y)
-pairs or flat lists, gray levels go from 0 (black) to 255 (white), and text is
-placed by the top-left corner of its line.
+No Pillow needed. The methods work like Pillow's ImageDraw; grays go from
+0 (black) to 255 (white).
 """
 
 from __future__ import annotations
@@ -24,10 +21,8 @@ WHITE = 255
 _FORMAT_RGB24 = 1
 _LINE_JOIN_ROUND = 1
 _ANTIALIAS_GRAY = 2
-# Offset of the blue byte in a native-endian RGB24 pixel; R = G = B in grayscale.
+# One byte of each RGB24 pixel: they are all equal in gray.
 _CHANNEL = 0 if sys.byteorder == "little" else 3
-
-
 _INVERT = bytes(range(255, -1, -1))
 
 
@@ -49,7 +44,6 @@ class _FontExtents(ctypes.Structure):
     ]
 
 
-# System library folders, the Kindle's first.
 LIBRARY_FOLDERS = (
     "/usr/lib",
     "/lib",
@@ -57,7 +51,6 @@ LIBRARY_FOLDERS = (
     *sorted(str(path) for path in Path("/usr/lib").glob("*-linux-gnu*")),
     *sorted(str(path) for path in Path("/lib").glob("*-linux-gnu*")),
 )
-# Loaded by Python itself, never replaced.
 _CORE_LIBRARIES = ("libc.so", "libm.so", "libdl.so", "libpthread.so", "librt.so", "ld-linux")
 
 
@@ -70,7 +63,7 @@ def _system_library(soname: str) -> str | None:
 
 
 def _needed(path: str) -> list[str]:
-    """The DT_NEEDED entries of an ELF shared library: the libraries it links to."""
+    """The libraries an ELF library links to."""
     data = Path(path).read_bytes()
     if data[:4] != b"\x7fELF":
         return []
@@ -120,13 +113,8 @@ def _needed(path: str) -> list[str]:
 
 
 def _preload_dependencies(path: str, seen: set[str]) -> None:
-    """Load the system's copies of a library's dependencies, deepest first.
-
-    A Python package may bring its own copies of some libraries, such as
-    NiLuJe's Python for Kindle with its FreeType, found first when cairo is
-    loaded. The Kindle's cairo needs the Kindle's own FreeType: loaded first,
-    by path, it is the copy cairo gets.
-    """
+    # NiLuJe's Python brings its own FreeType, which the Kindle's cairo can't
+    # use: load the system's copies of the dependencies first.
     try:
         dependencies = _needed(path)
     except (OSError, struct.error, ValueError):
@@ -144,7 +132,6 @@ def _preload_dependencies(path: str, seen: set[str]) -> None:
 
 
 def _load(name: str, soname: str) -> ctypes.CDLL:
-    """The library, the system's copy first; find_library covers macOS for the previews."""
     candidates = [_system_library(soname), soname, ctypes.util.find_library(name)]
     errors = []
     for candidate in dict.fromkeys(filter(None, candidates)):
@@ -154,16 +141,12 @@ def _load(name: str, soname: str) -> ctypes.CDLL:
             return ctypes.CDLL(candidate, mode=ctypes.RTLD_GLOBAL)
         except OSError as error:
             errors.append(str(error))
-    # The errors say why, such as a missing dependency.
     details = "; ".join(dict.fromkeys(errors)) or "not found"
     raise CanvasError(f"cannot load the {name} library: {details}")
 
 
 class _Libraries:
-    """cairo and FreeType functions, with their C signatures."""
-
     def __init__(self) -> None:
-        # FreeType first, the system's: the copy cairo links to, faces included.
         freetype = _load("freetype", "libfreetype.so.6")
         cairo = _load("cairo", "libcairo.so.2")
         p, d, i = ctypes.c_void_p, ctypes.c_double, ctypes.c_int
@@ -182,7 +165,6 @@ class _Libraries:
             "cairo_translate": (None, [p, d, d]),
             "cairo_rotate": (None, [p, d]),
             "cairo_set_source_rgb": (None, [p, d, d, d]),
-            "cairo_set_source_surface": (None, [p, p, d, d]),
             "cairo_set_line_width": (None, [p, d]),
             "cairo_set_line_join": (None, [p, i]),
             "cairo_new_path": (None, [p]),
@@ -233,13 +215,10 @@ def _font_face(path: str) -> int:
     face = ctypes.c_void_p()
     if libs.FT_New_Face(libs.freetype, path.encode(), 0, ctypes.byref(face)):
         raise CanvasError(f"cannot load font {path}")
-    # The FreeType face stays loaded for the life of the process, as cairo requires.
     return libs.ft_font_face_create_for_ft_face(face, 0)
 
 
 class Font:
-    """A TrueType font at a size in pixels, like ImageFont.truetype."""
-
     def __init__(self, path: str | Path, size: float):
         self.path = str(path)
         self.size = size
@@ -249,7 +228,7 @@ class Font:
 
 
 class Picture:
-    """An 8-bit grayscale image, one byte per pixel, row after row."""
+    """8-bit grayscale, one byte per pixel."""
 
     def __init__(self, width: int, height: int, pixels: bytes):
         self.width, self.height, self.pixels = width, height, pixels
@@ -259,7 +238,6 @@ class Picture:
             yield self.pixels[y * self.width : (y + 1) * self.width]
 
     def ink_bbox(self) -> tuple[int, int, int, int] | None:
-        """Bounds of the non-white pixels, as Pillow's getbbox on the inverted image."""
         white = bytes([WHITE])
         left, right, top, bottom = self.width, 0, None, 0
         for y, row in enumerate(self.rows()):
@@ -272,24 +250,14 @@ class Picture:
         return None if top is None else (left, top, right, bottom)
 
     def inverted(self) -> Picture:
-        """White on black, for the dark theme."""
         return Picture(self.width, self.height, self.pixels.translate(_INVERT))
 
-    def rotated(self, clockwise: bool) -> Picture:
-        """The picture turned a quarter turn."""
-        canvas = Canvas(self.width, self.height, quarter_turns=-1 if clockwise else 1)
-        canvas.paste(self, (0, 0))
-        return canvas.picture()
-
     def png(self) -> bytes:
-        """The picture as an 8-bit grayscale PNG, the format eips displays."""
-
         def chunk(kind: bytes, data: bytes) -> bytes:
             body = kind + data
             return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
 
         header = struct.pack(">IIBBBBB", self.width, self.height, 8, 0, 0, 0, 0)
-        # Filter type 0 (none) at the start of every row.
         raw = b"".join(b"\x00" + row for row in self.rows())
         return (
             b"\x89PNG\r\n\x1a\n"
@@ -303,12 +271,7 @@ class Picture:
 
 
 class Canvas:
-    """A white grayscale drawing surface of width x height drawing units.
-
-    scale maps drawing units to pixels. With quarter_turns, the drawing is
-    turned counterclockwise that many quarter turns on the surface, like
-    Pillow's ROTATE_90; the surface is then height x width.
-    """
+    """A white surface. quarter_turns turns the drawing counterclockwise."""
 
     def __init__(
         self,
@@ -332,7 +295,6 @@ class Canvas:
         libs.paint(self._cr)
         turns = quarter_turns % 4
         if turns:
-            # Move the origin to the corner the drawing's top-left lands on.
             origin = {1: (0, pixel_height), 2: (pixel_width, pixel_height), 3: (pixel_width, 0)}
             libs.translate(self._cr, *origin[turns])
             libs.rotate(self._cr, -turns * math.pi / 2)
@@ -343,8 +305,6 @@ class Canvas:
         if libs and getattr(self, "_cr", None):
             libs.destroy(self._cr)
             libs.surface_destroy(self._surface)
-
-    # Shapes
 
     def line(self, xy, fill: int, width: float = 1) -> None:
         self._path(_points(xy), close=False)
@@ -390,15 +350,13 @@ class Canvas:
         cr, libs = self._cr, self._libs
         libs.save(cr)
         libs.new_path(cr)
-        # A unit circle, stretched to the box.
         libs.translate(cr, (left + right) / 2, (top + bottom) / 2)
         libs.scale(cr, max((right - left) / 2, 0.01), max((bottom - top) / 2, 0.01))
         libs.arc(cr, 0, 0, 1, 0, 2 * math.pi)
-        # The path keeps its shape once the stretching is undone.
         libs.restore(cr)
 
     def pieslice(self, xy, start: float, end: float, fill: int) -> None:
-        """Circular sector; angles in degrees, clockwise from 3 o'clock."""
+        # Angles in degrees, clockwise from 3 o'clock
         (left, top), (right, bottom) = _points(xy)
         cx, cy, r = (left + right) / 2, (top + bottom) / 2, (right - left) / 2
         cr, libs = self._cr, self._libs
@@ -411,7 +369,6 @@ class Canvas:
 
     @contextmanager
     def clip(self, polygons):
-        """Restrict drawing to the union of polygons."""
         cr, libs = self._cr, self._libs
         libs.save(cr)
         libs.new_path(cr)
@@ -423,16 +380,6 @@ class Canvas:
         finally:
             libs.restore(cr)
 
-    def paste(self, picture: Picture, xy: tuple[float, float]) -> None:
-        other = Canvas.from_picture(picture)
-        cr, libs = self._cr, self._libs
-        libs.save(cr)
-        libs.set_source_surface(cr, other._surface, xy[0], xy[1])
-        libs.paint(cr)
-        libs.restore(cr)
-
-    # Text
-
     def text(self, xy, text: str, font: Font, fill: int) -> None:
         cr, libs = self._cr, self._libs
         self._use_font(font)
@@ -442,15 +389,12 @@ class Canvas:
         libs.show_text(cr, text.encode())
 
     def textbbox(self, xy, text: str, font: Font) -> tuple[float, float, float, float]:
-        """Ink bounds of text drawn at xy, like ImageDraw.textbbox."""
         extents = _TextExtents()
         self._use_font(font)
         self._libs.text_extents(self._cr, text.encode(), ctypes.byref(extents))
         left = xy[0] + extents.x_bearing
         top = xy[1] + self._ascent(font) + extents.y_bearing
         return left, top, left + extents.width, top + extents.height
-
-    # Output
 
     def picture(self) -> Picture:
         libs = self._libs
@@ -459,22 +403,6 @@ class Canvas:
         data = ctypes.string_at(libs.image_surface_get_data(self._surface), stride * self.height)
         rows = (data[y * stride : y * stride + 4 * self.width] for y in range(self.height))
         return Picture(self.width, self.height, b"".join(row[_CHANNEL::4] for row in rows))
-
-    @classmethod
-    def from_picture(cls, picture: Picture) -> Canvas:
-        canvas = cls(picture.width, picture.height)
-        libs = canvas._libs
-        stride = libs.image_surface_get_stride(canvas._surface)
-        pixels = bytearray(stride * picture.height)
-        for y, row in enumerate(picture.rows()):
-            start = y * stride
-            for offset in range(3):
-                channel = start + (_CHANNEL + offset if _CHANNEL == 0 else _CHANNEL - offset)
-                pixels[channel : start + 4 * picture.width : 4] = row
-        ctypes.memmove(libs.image_surface_get_data(canvas._surface), bytes(pixels), len(pixels))
-        return canvas
-
-    # Helpers
 
     def _fill(self, gray: int) -> None:
         level = gray / 255
@@ -524,7 +452,7 @@ class Canvas:
 
 
 def _points(xy) -> list[tuple[float, float]]:
-    """Pillow's coordinate forms: [(x, y), ...] or [x0, y0, x1, y1, ...]."""
+    # [(x, y), ...] or [x0, y0, x1, y1, ...]
     xy = list(xy)
     if xy and not isinstance(xy[0], (tuple, list)):
         return [(xy[i], xy[i + 1]) for i in range(0, len(xy), 2)]

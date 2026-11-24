@@ -1,9 +1,4 @@
-"""Updates KindleWeather from GitHub, keeping the settings: python3 -m kindle_weather.update
-
-Run by bin/update.sh from the KUAL menu. Downloads the main branch of the
-repository and replaces the kindleweather folder with the one it holds,
-keeping config.json and the log. Prints one line saying how it went.
-"""
+"""Installs the latest version from GitHub, keeping config.json: python3 -m kindle_weather.update"""
 
 from __future__ import annotations
 
@@ -22,7 +17,6 @@ from kindle_weather.config import EXTENSION_DIR
 from kindle_weather.weather import tls_context
 
 ARCHIVE_URL = "https://codeload.github.com/Marflus/KindleWeather/zip/refs/heads/main"
-# Files of the installed folder that the update keeps.
 KEPT_FILES = ("config.json", "station.log", "state.json")
 TIMEOUT = 60
 
@@ -38,7 +32,6 @@ def download() -> bytes:
             return response.read()
     except urllib.error.HTTPError as error:
         if error.code == 404:
-            # GitHub hides private repositories.
             raise UpdateError("GitHub does not find the repository: is it public?") from error
         raise UpdateError(f"GitHub answered: HTTP {error.code} {error.reason}") from error
     except (urllib.error.URLError, OSError) as error:
@@ -46,7 +39,7 @@ def download() -> bytes:
         if not isinstance(reason, ssl.SSLError):
             raise UpdateError(f"GitHub cannot be reached: {reason}") from error
         python_error = reason
-    # The Kindle's curl may have the certificates Python lacks.
+    # Python may lack certificates that curl has.
     try:
         result = subprocess.run(
             ["curl", "-fsSL", "--max-time", str(TIMEOUT), ARCHIVE_URL],
@@ -62,8 +55,7 @@ def download() -> bytes:
 
 
 def install(archive: zipfile.ZipFile, target: Path) -> None:
-    """Replace the target folder with the kindleweather folder of archive."""
-    # Entries are named "KindleWeather-main/kindleweather/...".
+    # Entries are named "KindleWeather-main/kindleweather/..."
     names = [name for name in archive.namelist() if "/kindleweather/" in name]
     if not any(name.endswith("/kindle_weather/__main__.py") for name in names):
         raise UpdateError("the download does not hold KindleWeather")
@@ -76,8 +68,7 @@ def install(archive: zipfile.ZipFile, target: Path) -> None:
     new_root = new.resolve()
     for name in names:
         path = (new / name[len(prefix) :]).resolve()
-        # Refuse an entry such as "../../etc/passwd" that would write outside
-        # the extracted folder ("zip slip"), whatever wrote the archive.
+        # Never write outside the folder, such as with "../../etc/passwd"
         if path != new_root and new_root not in path.parents:
             raise UpdateError(f"unsafe entry in the download: {name}")
         if name.endswith("/"):
@@ -88,7 +79,7 @@ def install(archive: zipfile.ZipFile, target: Path) -> None:
     for kept in KEPT_FILES:
         if (target / kept).exists():
             shutil.copyfile(target / kept, new / kept)
-    # Swapped by renaming, so that a failure before leaves the installed folder whole.
+    # Swapped at the end, so a failure leaves the old version in place
     os.rename(target, old)
     os.rename(new, target)
     shutil.rmtree(old, ignore_errors=True)
@@ -97,11 +88,9 @@ def install(archive: zipfile.ZipFile, target: Path) -> None:
 def main() -> None:
     try:
         with zipfile.ZipFile(io.BytesIO(download())) as archive:
-            # GitHub writes the commit in the comment of the archive.
             commit = archive.comment.decode(errors="replace")[:7]
             install(archive, EXTENSION_DIR)
     except (UpdateError, zipfile.BadZipFile, OSError) as error:
-        # The whole reason goes to the log, its start on the screen.
         print(f"Update failed: {error}", file=sys.stderr)
         print(f"Update failed: {str(error)[:120]}")
         return

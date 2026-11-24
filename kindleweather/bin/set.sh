@@ -1,6 +1,5 @@
 #!/bin/sh
-# KUAL settings buttons: sh bin/set.sh SETTING VALUE, such as orientation landscape.
-# Saves the setting in config.json and updates the menu, see kindle_weather/settings.py.
+# KUAL settings buttons: sh bin/set.sh orientation landscape
 . "$(dirname "$0")/common.sh"
 log "setting $1 to $2"
 PYTHON=$(find_python)

@@ -1,4 +1,4 @@
-"""Dashboard layout, drawn in the units of a 1072x1448 screen and scaled to the display."""
+"""The dashboard layout, for a 1072x1448 screen, scaled to other sizes."""
 
 from __future__ import annotations
 
@@ -23,8 +23,8 @@ from kindle_weather.graphics import (
     draw_symbol_grid,
     text_width,
 )
-from kindle_weather.i18n import Locale
 from kindle_weather.icons import DEFAULT_ICON_SET, ICON_SETS, IconSet
+from kindle_weather.language import Language
 from kindle_weather.weather import (
     PRECIPITATION_KINDS,
     WINDOW_HOURS,
@@ -33,7 +33,6 @@ from kindle_weather.weather import (
     precipitation_kind,
 )
 
-# The Paperwhite 3 screen, in portrait.
 SCREEN_SIZE = (1072, 1448)
 MARGIN = 50
 FONT_DIR = Path(__file__).parent / "fonts"
@@ -56,30 +55,22 @@ FONT_SPECS = {
     "footer": (ROBOTO, 16),
 }
 
-# Upper bounds of the UV index levels (low, moderate, high, very high; then
-# extreme), and of the European air quality index levels (good, fair,
-# moderate, poor, very poor; then extremely poor).
+# Upper bounds of each level, the last one has none
 UV_LEVELS = (3, 6, 8, 11)
 AIR_LEVELS = (20, 40, 60, 80, 100)
 
-# Left to right order of the chart legend.
 LEGEND_KINDS = ("rain", "snow", "storm")
 
-# Icon shown in the precipitation banner for each kind.
 BANNER_ICONS = {"snow": 73, "storm": 95, "rain": 63}
 
-# Start of the hour, temperature, humidity and wind cells, as a share of a table
-# column; wind gets the widest cell since it holds an icon and "km/h".
+# Hour, temperature, humidity and wind, as a share of a table column
 TABLE_CELLS = (0, 0.26, 0.48, 0.71)
 
 
 @dataclass(frozen=True)
 class Layout:
-    """Sizes of the dashboard sections for one orientation, in layout units."""
-
     size: tuple[int, int]
     top: int
-    # Today's card: the current weather, then two rows of details.
     main_height: int
     detail_row_height: int
     days_height: int
@@ -120,7 +111,7 @@ LAYOUTS = {
 
 def render_dashboard(
     forecast: Forecast,
-    locale: Locale,
+    language: Language,
     *,
     size: tuple[int, int] = SCREEN_SIZE,
     orientation: str = "portrait",
@@ -130,11 +121,10 @@ def render_dashboard(
     next_update: datetime | None = None,
     battery: int | None = None,
 ) -> Picture:
-    """Render for a portrait framebuffer of `size`; landscape output is rotated to fit it."""
     canvas = _framebuffer_canvas(size, orientation)
     dashboard = _Dashboard(
         forecast,
-        locale,
+        language,
         LAYOUTS[orientation],
         ICON_SETS[icon_set],
         canvas,
@@ -152,7 +142,6 @@ def render_error(
     orientation: str = "portrait",
     theme: str = "light",
 ) -> Picture:
-    """Full-screen error, in English, shown when there is no dashboard to keep."""
     width, height = LAYOUTS[orientation].size
     draw = _framebuffer_canvas(size, orientation)
     max_width = width - 2 * MARGIN
@@ -163,7 +152,6 @@ def render_error(
         ("Next attempt at the next refresh", Font(ROBOTO, 26), GRAY_DARK),
         (_truncate(draw, " ".join(detail.split()), detail_font, max_width), detail_font, GRAY_MID),
     ]
-    # The lines stacked and centered on the screen.
     boxes = [draw.textbbox((0, 0), text, font=font) for text, font, _ in lines]
     gap = 36
     y = (height - sum(box[3] - box[1] for box in boxes) - gap * (len(lines) - 1)) / 2
@@ -177,28 +165,25 @@ def render_error(
 
 
 def _themed(picture: Picture, theme: str) -> Picture:
-    """The dark theme is the light one inverted: white on black, grays swapped."""
     return picture.inverted() if theme == "dark" else picture
 
 
 def _level(value: float, bounds: tuple[int, ...]) -> int:
-    """Index of the level of value, given the upper bound of each level but the last."""
     return next((i for i, bound in enumerate(bounds) if value < bound), len(bounds))
 
 
 def _framebuffer_canvas(size: tuple[int, int], orientation: str) -> Canvas:
-    """Canvas in layout units for a portrait framebuffer of size."""
     layout_width, layout_height = LAYOUTS[orientation].size
     width, height = size
     if orientation == "landscape":
-        # Turned a quarter turn: read with the Kindle turned a quarter turn clockwise.
+        # Read with the Kindle turned a quarter turn clockwise
         scale = (height / layout_width, width / layout_height)
         return Canvas(layout_width, layout_height, scale=scale, quarter_turns=1)
     return Canvas(layout_width, layout_height, scale=(width / layout_width, height / layout_height))
 
 
 def _precipitation_runs(codes: list[int]) -> list[tuple[str, int, int]]:
-    """Return (kind, start, end) for each run of consecutive codes of the same precipitation."""
+    """(kind, start, end) for each run of hours with the same precipitation."""
     runs, start = [], 0
     for kind, group in groupby(codes, key=precipitation_kind):
         end = start + len(list(group))
@@ -209,20 +194,17 @@ def _precipitation_runs(codes: list[int]) -> list[tuple[str, int, int]]:
 
 
 def _legend_kinds(codes: list[int]) -> list[str]:
-    """Precipitation kinds among codes, in legend order."""
     present = {precipitation_kind(code) for code in codes}
     return [kind for kind in LEGEND_KINDS if kind in present]
 
 
 def _time_text(hour: int, minute: int, clock: str) -> str:
-    """ "14:05" with the 24-hour clock, "2:05 PM" with the 12-hour one."""
     if clock == "12h":
         return f"{(hour - 1) % 12 + 1}:{minute:02d} {'AM' if hour < 12 else 'PM'}"
     return f"{hour:02d}:{minute:02d}"
 
 
 def _hour_text(hour: int, clock: str) -> str:
-    """ "14:00" with the 24-hour clock, the shorter "2 PM" with the 12-hour one."""
     if clock == "12h":
         return f"{(hour - 1) % 12 + 1} {'AM' if hour < 12 else 'PM'}"
     return f"{hour:02d}:00"
@@ -253,7 +235,7 @@ class _Dashboard:
     def __init__(
         self,
         forecast: Forecast,
-        locale: Locale,
+        language: Language,
         layout: Layout,
         icons: IconSet,
         canvas: Canvas,
@@ -262,7 +244,7 @@ class _Dashboard:
         dark: bool,
     ):
         self.forecast = forecast
-        self.locale = locale
+        self.language = language
         self.layout = layout
         self.icons = icons
         self.clock = clock
@@ -283,7 +265,6 @@ class _Dashboard:
         return self.draw.picture()
 
     def _clock_time(self, text: str | None) -> str:
-        """An "HH:MM" time of the forecast, on the configured clock."""
         if not text:
             return "—"
         hour, minute = text.split(":")
@@ -293,8 +274,6 @@ class _Dashboard:
         self.draw.line([(MARGIN, y), (self.width - MARGIN, y)], fill=GRAY_LIGHT, width=2)
 
     def _summary(self, top: int) -> int:
-        """Today's card: the date; the current weather with the day's max and min;
-        then two rows of details, from sunrise to the moon phase."""
         draw, fonts, forecast, layout = self.draw, self.fonts, self.forecast, self.layout
         main_top = top + 70
         main_bottom = main_top + layout.main_height
@@ -303,24 +282,20 @@ class _Dashboard:
         draw.rounded_rectangle(
             [MARGIN, top, self.width - MARGIN, bottom], radius=22, fill=GRAY_PALE
         )
-        date = self.locale.format_long_date(forecast.observed_at)
+        date = self.language.format_long_date(forecast.observed_at)
         draw_centered_text(draw, self.width // 2, top + 20, date, fonts["date"], INK)
         left, right = MARGIN + 24, self.width - MARGIN - 24
         center_y = (main_top + main_bottom) / 2
 
-        # The weather icon under the city, the temperature and description,
-        # then the day's max and min: one group, centered in the card, spread
-        # halfway between packed together and pushed to the edges.
+        # Icon, temperature and min/max as one group, a little spread out.
         place = forecast.place_name.upper()
         place_box = draw.textbbox((0, 0), place, font=fonts["location"])
         icon_column = max(150, place_box[2] - place_box[0])
         max_text = f"Max {self._temperature(forecast.today.temperature_max)}"
         min_text = f"Min {self._temperature(forecast.today.temperature_min)}"
         min_max_width = max(text_width(draw, t, fonts["min_max"]) for t in (max_text, min_text))
-        # The temperature and description shrink if needed, such as for
-        # "-12°C" or a long description.
         temperature = self._temperature(forecast.current.temperature)
-        description = self.locale.describe(forecast.current.weather_code)
+        description = self.language.describe(forecast.current.weather_code)
         space = right - left - icon_column - min_max_width - 2 * 56
         temperature_font = _shrink_to_fit(draw, temperature, fonts["temperature"], space)
         description_font = _shrink_to_fit(draw, description, fonts["description"], space)
@@ -358,7 +333,6 @@ class _Dashboard:
         return bottom
 
     def _text_stack(self, x: float, center_y: float, lines, gap: int) -> None:
-        """Draw (text, font, fill) lines left-aligned at x, centered on center_y by their ink."""
         boxes = [self.draw.textbbox((0, 0), text, font=font) for text, font, _ in lines]
         heights = [box[3] - box[1] for box in boxes]
         y = center_y - (sum(heights) + gap * (len(lines) - 1)) / 2
@@ -367,36 +341,35 @@ class _Dashboard:
             y += height + gap
 
     def _details_grid(self, left: float, right: float, top: float) -> None:
-        """Two rows of four details, each an icon over its label and value."""
-        forecast, labels, locale = self.forecast, self.locale.labels, self.locale
+        forecast, labels, language = self.forecast, self.language.labels, self.language
         current = forecast.current
         uv, air = forecast.uv_index, forecast.air_quality
         phase = round(moon_phase(forecast.observed_at.date()) * 8) % 8
-        # The moon's lit part must end up light: black before the dark theme
-        # inverts the picture. Half a cycle later, the shadow has the lit
-        # part's shape.
+        # The dark theme inverts everything: then draw the phase half a cycle
+        # later, whose shadow has the shape of the lit part.
         moon_icon = (phase + 4) % 8 if self.dark != self.icons.moon_draws_lit else phase
         sunrise = ("sunrise", labels["sunrise"], self._clock_time(forecast.sunrise))
         sunset = ("sunset", labels["sunset"], self._clock_time(forecast.sunset))
         wind = ("wind", labels["wind"], f"{round(current.wind_speed)} {forecast.wind_unit}")
         humidity = ("humidity", labels["humidity"], f"{round(current.humidity)} %")
         feels_like = ("feels_like", labels["feels_like"], self._temperature(current.feels_like))
-        uv_level = "—" if uv is None else f"{round(uv)} · {locale.uv_levels[_level(uv, UV_LEVELS)]}"
-        air_level = "—" if air is None else f"{air} · {locale.air_levels[_level(air, AIR_LEVELS)]}"
-        # Read by column: the sun, wind and humidity, temperature and UV, air and moon.
+        uv_level = (
+            "—" if uv is None else f"{round(uv)} · {language.uv_levels[_level(uv, UV_LEVELS)]}"
+        )
+        air_level = (
+            "—" if air is None else f"{air} · {language.air_levels[_level(air, AIR_LEVELS)]}"
+        )
         rows = (
             (sunrise, wind, feels_like, ("air", labels["air"], air_level)),
             (
                 sunset,
                 humidity,
                 ("uv", labels["uv"], uv_level),
-                (f"moon{moon_icon}", labels["moon"], locale.moon_phases[phase]),
+                (f"moon{moon_icon}", labels["moon"], language.moon_phases[phase]),
             ),
         )
 
-        # Columns as wide as their widest cell, plus an equal share of the
-        # rest: the cells line up in both rows, and a long moon phase name
-        # keeps its size.
+        # Each column as wide as its widest cell, plus a share of what is left
         label_font, value_font = self.fonts["panel_label"], self.fonts["panel_value"]
         icon_size, gap, padding = 34, 10, 20
 
@@ -431,7 +404,6 @@ class _Dashboard:
                 space = x + width - padding - text_x
                 fitted_label = _shrink_to_fit(self.draw, label, label_font, space)
                 fitted_value = _shrink_to_fit(self.draw, value, value_font, space)
-                # Fixed lines, so that the cells line up.
                 self.draw.text((text_x, middle - 24), label, font=fitted_label, fill=GRAY_DARK)
                 self.draw.text((text_x, middle - 2), value, font=fitted_value, fill=INK)
             x += width
@@ -440,7 +412,6 @@ class _Dashboard:
         return f"{round(value)}{self.forecast.temperature_unit}"
 
     def _upcoming_days(self, top: int) -> int:
-        """One box per upcoming day: short date, weather icon, max and min temperatures."""
         days = self.forecast.upcoming_days
         height, gap = self.layout.days_height, 12
         width = (self.width - 2 * MARGIN - (len(days) - 1) * gap) / len(days)
@@ -452,9 +423,8 @@ class _Dashboard:
             self.draw.rounded_rectangle(
                 [left, top, right, bottom], radius=16, outline=GRAY_LIGHT, width=2
             )
-            label = self.locale.format_short_date(day.date)
+            label = self.language.format_short_date(day.date)
             draw_centered_text(self.draw, center_x, top + 12, label, date_font, INK)
-            # The max in black and the min in gray, of the same size, side by side.
             high, low = (
                 self._temperature(day.temperature_max),
                 self._temperature(day.temperature_min),
@@ -497,7 +467,7 @@ class _Dashboard:
         height = 46
         font = self.fonts["banner"]
         risk = self.forecast.precipitation_risk
-        text = self.locale.labels[f"{risk}_risk" if risk else "no_precipitation"]
+        text = self.language.labels[f"{risk}_risk" if risk else "no_precipitation"]
         self.draw.rounded_rectangle(
             [MARGIN, top, self.width - MARGIN, top + height],
             radius=height // 2,
@@ -510,7 +480,6 @@ class _Dashboard:
             draw_centered_text(self.draw, self.width // 2, text_y, text, font, INK)
             return top + height
 
-        # Center icon and text as one group, the icon sized by its actual ink.
         code, gap = BANNER_ICONS[risk], 12
         icon_top, icon_bottom = top + 9, top + height - 9
         icon_width, _ = self.icons.ink_size(code, (0, icon_top, 44, icon_bottom))
@@ -546,7 +515,7 @@ class _Dashboard:
 
         points = [(left + f * (right - left), y_of(h.temperature)) for f, h in samples]
         draw.polygon([(left, bottom), *points, (right, bottom)], fill=GRAY_PALE)
-        # Segment k (point k to k+1) takes the weather of its starting hour.
+        # Each segment takes the weather of the hour it starts at
         runs = _precipitation_runs([h.weather_code for _, h in samples[:-1]])
         self._pattern_under_curve(points, runs, (left, top, right, bottom))
         draw.line(points, fill=INK, width=4)
@@ -577,7 +546,6 @@ class _Dashboard:
                 self._fill_pattern(kind, areas, box)
 
     def _fill_pattern(self, kind: str, areas, box) -> None:
-        """Draw the pattern of kind over box, only inside the areas polygons."""
         with self.draw.clip(areas):
             if kind == "rain":
                 draw_diagonal_hatch(self.draw, box, spacing=9, width=2)
@@ -590,7 +558,7 @@ class _Dashboard:
     def _legend(self, kinds: list[str], center_x: float, top: int) -> None:
         font = self.fonts["axis"]
         swatch_width, swatch_height, gap, spacing = 34, 18, 8, 28
-        labels = [self.locale.labels[kind] for kind in kinds]
+        labels = [self.language.labels[kind] for kind in kinds]
         widths = [swatch_width + gap + text_width(self.draw, label, font) for label in labels]
         x = round(center_x - (sum(widths) + spacing * (len(kinds) - 1)) / 2)
         for kind, label, width in zip(kinds, labels, widths):
@@ -612,7 +580,7 @@ class _Dashboard:
     def _hourly_table(self, separator_y: int) -> int:
         draw, fonts = self.draw, self.fonts
         self._separator(separator_y)
-        # Every other hour of the window, read down each column.
+        # Every other hour, read down each column
         entries = self.forecast.hours[::2]
         columns = self.layout.table_columns
         rows = -(-len(entries) // columns)
@@ -685,18 +653,17 @@ class _Dashboard:
         return bottom
 
     def _footer(self, y: int, battery: int | None) -> None:
-        """When updated and when next, and the battery of the Kindle, on one line."""
         font = self.fonts["footer"]
         moment = self.forecast.observed_at
         parts = [
-            self.locale.format_updated_at(
+            self.language.format_updated_at(
                 moment, _time_text(moment.hour, moment.minute, self.clock)
             )
         ]
         if self.next_update:
             upcoming = self.next_update
             parts.append(
-                self.locale.labels["next_update"].format(
+                self.language.labels["next_update"].format(
                     _time_text(upcoming.hour, upcoming.minute, self.clock)
                 )
             )

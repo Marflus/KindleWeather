@@ -1,14 +1,11 @@
 #!/bin/sh
-# KUAL "Diagnostic" action: checks what the station needs and draws the
-# dashboard once, without stopping the Kindle interface. The report goes to
-# diagnostic.txt, and its main lines on the screen.
+# KUAL "Diagnostic": checks what the station needs and draws the dashboard once.
+# The report goes to diagnostic.txt, the main lines on the screen.
 . "$(dirname "$0")/common.sh"
 REPORT="$EXTENSION_DIR/diagnostic.txt"
 TEST_IMAGE=/tmp/kindleweather-test.png
 PYTHON=$(find_python)
 
-# Runs Python code with the package in lib/, printing its last line: the
-# result, or the error.
 python_check() {
     PYTHONPATH="$EXTENSION_DIR/lib" "$PYTHON" -c "$1" 2>&1 | tail -n 1
 }
@@ -26,12 +23,10 @@ rm -f "$TEST_IMAGE"
     echo "battery: $(lipc-get-prop com.lab126.powerd battLevel 2>&1) %"
     echo "wake-up clocks: $(echo /dev/rtc*)"
     if [ -n "$PYTHON" ]; then
-        # Python loads the Kindle's cairo and FreeType, and draws.
         echo "drawing: $(python_check '
 from kindle_weather.canvas import Canvas
 Canvas(10, 10).picture()
 print("ok")')"
-        # The system lookup may fail on the Kindle; the direct one is the fallback.
         echo "dns: $(python_check '
 import socket
 from kindle_weather import dns
@@ -60,8 +55,6 @@ print("system %s, direct %s" % (system, dns.resolve(host) or "fails"))')"
     tail -n 30 "$LOG" 2>/dev/null
 } >"$REPORT" 2>&1
 
-# Sum up on the screen, over the test dashboard; the interface redraws over
-# it when the Kindle is used.
 if [ -f "$TEST_IMAGE" ]; then
     /usr/sbin/eips -f -g "$TEST_IMAGE"
 else

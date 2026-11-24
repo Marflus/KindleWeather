@@ -1,8 +1,8 @@
 {
   "language": "en",
   "location": {
-    "city": "London",
-    "country_code": "GB"
+    "latitude": 51.5074,
+    "longitude": -0.1278
   },
   "display": {
     "width": 1072,
